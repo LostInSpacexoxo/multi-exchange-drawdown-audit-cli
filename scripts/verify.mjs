@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = mkdtempSync(join(tmpdir(), "verify-audit-"));
+process.env.npm_config_cache = join(root, "cache");
 const name = "multi-exchange-drawdown-audit-cli";
 function run(file, args, cwd) {
   return execFileSync(file, args, { cwd, encoding: "utf8", timeout: 120000 });
@@ -66,7 +67,28 @@ try {
     ],
     app,
   );
-  console.log("Verified", filename, files.length, "files, clean install, CLI and ESM");
+  writeFileSync(
+    join(app, "consumer.ts"),
+    `
+    import { audit, execute, type Candle, type Plan, type Venue } from '${name}'
+    export async function check(venue: Venue, data: Candle[]): Promise<Plan | undefined> {
+      const result = await execute({ venue })
+      const rows = await audit({ fixture:true, venues:[venue], lookback:data.length })
+      if (result.dryRun && rows[0].summary.maxDrawdownPct >= 0) return result
+    }
+  `,
+  );
+  run(
+    join(process.cwd(), "node_modules", ".bin", "tsc"),
+    ["--strict", "--noEmit", "--module", "nodenext", "consumer.ts"],
+    app,
+  );
+  console.log(
+    "Verified",
+    filename,
+    files.length,
+    "files, clean install, CLI, ESM and declarations",
+  );
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
