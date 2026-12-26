@@ -27,7 +27,11 @@ export function divergence(series: readonly Candle[][]) {
     drawdownDivergenceBps: 100 * maxSpread((_, j, i) => curves[j][i].drawdownPct),
   };
 }
-export async function audit(options: MarketOptions & { venues?: readonly Venue[] } = {}) {
+export interface AuditOptions extends MarketOptions {
+  venues?: readonly Venue[];
+  window?: number;
+}
+export async function audit(options: AuditOptions = {}) {
   const {
     venues: selected = venues,
     symbol = "BTC/USDT",
@@ -36,9 +40,21 @@ export async function audit(options: MarketOptions & { venues?: readonly Venue[]
   } = options;
   if (!selected.length || selected.length !== new Set(selected).size)
     throw new Error("Select distinct venues");
+  const { lookback = 180, window = lookback } = options;
+  if (!Number.isInteger(window) || window < 2 || window > lookback)
+    throw new Error("Expected window between 2 and lookback");
   const now = Date.now();
   const series = await Promise.all(selected.map((v) => fetchCandles(v, options, now)));
-  const spreads = divergence(series);
+  const windows = Array.from({ length: lookback - window + 1 }, (_, start) => {
+    const end = start + window;
+    const through = new Date(series[0][end - 1].time + hours[timeframe] * 3600000).toISOString();
+    return {
+      start,
+      end,
+      through,
+      spreads: divergence(series.map((rows) => rows.slice(start, end))),
+    };
+  });
   return series.map((candles, i) => {
     const venue = selected[i];
     const labels = { venue, symbol, instrument: instrument(venue, symbol), timeframe, fixture };
@@ -49,15 +65,14 @@ export async function audit(options: MarketOptions & { venues?: readonly Venue[]
       ...point,
       underwaterHours: point.bars * hours[timeframe],
     }));
-    return {
-      summary: {
-        ...labels,
-        bars: closes.length,
-        lastClose: closes[closes.length - 1],
-        ...calculateMetrics(closes, hours[timeframe]),
-        ...spreads,
-      },
-      curve,
-    };
+    const rolling = windows.map(({ start, end, through, spreads }) => ({
+      ...labels,
+      through,
+      bars: window,
+      lastClose: closes[end - 1],
+      ...calculateMetrics(closes.slice(start, end), hours[timeframe]),
+      ...spreads,
+    }));
+    return { summary: rolling[rolling.length - 1], rolling, curve };
   });
 }

@@ -47,15 +47,24 @@ const reports = {
   compare: "Rank aligned venues by maximum drawdown",
 };
 for (const [name, description] of Object.entries(reports)) {
-  market(cli.command(name).description(description))
+  const report = market(cli.command(name).description(description));
+  if (name !== "underwater")
+    report.option("--window <bars>", "slide a shorter window through the lookback", Number);
+  report
     .option("--venue <names>", "one venue, comma-separated venues or all", "all")
     .action(async (opts) => {
       const results = await audit({ ...opts, venues: selected(opts.venue) });
+      const summaries = results.flatMap((r) => r.rolling);
       if (name === "compare")
-        results.sort((a, b) => a.summary.maxDrawdownPct - b.summary.maxDrawdownPct);
-      const rows =
-        name === "underwater" ? results.flatMap((r) => r.curve) : results.map((r) => r.summary);
-      console.log(formatRows(rows, opts.format));
+        summaries.sort(
+          (a, b) => a.through.localeCompare(b.through) || a.maxDrawdownPct - b.maxDrawdownPct,
+        );
+      console.log(
+        formatRows(
+          name === "underwater" ? results.flatMap((r) => r.curve) : summaries,
+          opts.format,
+        ),
+      );
     });
 }
 const venue = () =>

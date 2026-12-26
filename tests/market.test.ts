@@ -3,6 +3,7 @@ import test from "node:test";
 import nock from "nock";
 import {
   audit,
+  calculateMetrics,
   divergence,
   fetchCandles,
   type Timeframe,
@@ -96,4 +97,20 @@ test("aligned deterministic audit and basis point spreads", async () => {
   await assert.rejects(fetchCandles("okx", { fixture: true, lookback: 1 }));
   mock("binance", "1h");
   await assert.rejects(fetchCandles("binance", { lookback: 3 }, now), /incomplete/);
+});
+test("sliding windows expire old peaks and recompute spreads at each timestamp", async () => {
+  const selected = ["gateio", "binance"] as const;
+  const options = { fixture: true, lookback: 24, venues: selected, window: 5 };
+  const result = await audit(options);
+  const series = await Promise.all(selected.map((v) => fetchCandles(v, options)));
+  for (const [i, row] of result[0].rolling.entries()) {
+    const slice = series.map((rows) => rows.slice(i, i + 5));
+    assert.equal(row.bars, 5);
+    assert.equal(row.lastClose, slice[0][4].close);
+    assert.equal(row.maxDrawdownPct, calculateMetrics(slice[0].map((r) => r.close)).maxDrawdownPct);
+    assert.equal(row.drawdownDivergenceBps, divergence(slice).drawdownDivergenceBps);
+  }
+  assert.equal(result[0].rolling.length, 20);
+  assert.deepEqual(result[0].rolling.at(-1), result[0].summary);
+  await assert.rejects(audit({ ...options, window: 25 }), /window/);
 });
