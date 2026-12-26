@@ -12,6 +12,7 @@ import {
 import { hyperMetadata } from "./mock.js";
 
 nock.disableNetConnect();
+test.afterEach(() => nock.cleanAll());
 const now = Date.UTC(2026, 0, 1);
 function mock(venue: Venue, tf: Timeframe) {
   const step = tf === "1h" ? 3600000 : tf === "4h" || venue === "htx" ? 14400000 : 86400000;
@@ -58,7 +59,7 @@ function mock(venue: Venue, tf: Timeframe) {
   ).reply(200, responses[venue]);
 }
 for (const venue of venues)
-  test(venue + " normalizes closed candles through real client", async () => {
+  test(`${venue} normalizes closed candles through real client`, async () => {
     for (const timeframe of ["1h", "4h", "1d"] as const) {
       const scope = mock(venue, timeframe);
       const rows = await fetchCandles(venue, { lookback: 2, timeframe }, now);

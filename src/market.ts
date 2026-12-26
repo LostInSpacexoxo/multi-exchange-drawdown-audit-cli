@@ -52,11 +52,11 @@ export function instrument(venue: Venue, symbol: string) {
     case "htx":
       return (base + quote).toLowerCase();
     case "gateio":
-      return base + "_" + quote;
+      return `${base}_${quote}`;
     case "coinbase":
     case "okx":
     case "kucoin":
-      return base + "-" + quote;
+      return `${base}-${quote}`;
     default:
       return base + quote;
   }
@@ -238,12 +238,12 @@ export async function fetchCandles(
   const end = Math.floor(now / step) * step;
   const start = end - lookback * step;
   const rows = await adapters[venue]({ id, tf, limit: lookback + 1, start, end }).catch(() => {
-    throw new Error(venue + " candle request failed");
+    throw new Error(`${venue} candle request failed`);
   });
   const closed = rows
     .filter((r) => r.time >= start && r.time < end)
     .sort((a, b) => a.time - b.time);
   if (closed.length !== lookback || closed.some((r, i) => r.time !== start + i * step))
-    throw new Error(venue + " incomplete or misaligned candle window");
+    throw new Error(`${venue} incomplete or misaligned candle window`);
   return closed;
 }
