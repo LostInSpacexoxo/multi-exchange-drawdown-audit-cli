@@ -106,15 +106,17 @@ for (const venue of venues)
         break;
       case "coinbase":
         present("authorization");
+        assert.match(String(headers["user-agent"]), /^cbnode\//);
         assert.match(JSON.parse(body).client_order_id, /^cbnode/);
         break;
       case "htx":
         assert.ok(path.includes("Signature="));
         assert.match(JSON.parse(body)["client-order-id"], /^AA8568bd0c/);
+        assert.equal(JSON.parse(body).channel_code, "AA8568bd0c");
         break;
       case "kraken":
         present("api-sign");
-        assert.ok(decodeURIComponent(body.replaceAll("+", " ")).includes("AA56 N84G TOOP ELJQ"));
+        assert.equal(JSON.parse(body).broker, "AA56 N84G TOOP ELJQ");
         break;
       case "binance":
         assert.ok((path + body).includes("signature="));
@@ -147,8 +149,34 @@ for (const venue of venues)
     const cancel = ["binance", "gateio", "kucoin"].includes(venue)
       ? scope().delete(/.*/)
       : scope().post(/.*/);
-    const cancellation = cancel.reply(200, responses[venue][1]);
+    let signedCancel = false;
+    const cancellation = cancel.reply(async (req: Request) => {
+      const text = await req.text();
+      const signatureHeaders = {
+        gateio: "sign",
+        kucoin: "kc-api-sign",
+        kraken: "api-sign",
+        coinbase: "authorization",
+        bybit: "x-bapi-sign",
+        okx: "ok-access-sign",
+        bitget: "access-sign",
+      };
+      if (venue === "hyperliquid") {
+        const { action, signature } = JSON.parse(text);
+        signedCancel =
+          !!signature && action.type === "cancel" && String(action.cancels[0].o) === id;
+      } else {
+        const wire = req.url + text;
+        const hasSignature =
+          venue === "binance" || venue === "htx"
+            ? /signature=/i.test(wire)
+            : !!req.headers.get(signatureHeaders[venue]);
+        signedCancel = hasSignature && wire.includes(id);
+      }
+      return [200, responses[venue][1]];
+    });
     assert.equal(await revoke(venue, order.symbol, id, c), true);
     cancellation.done();
+    assert.ok(signedCancel);
     cancelRef?.done();
   });
